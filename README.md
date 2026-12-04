@@ -2,6 +2,8 @@
 
 Switch the Samsung Odyssey G80HS between native 6K, full-screen 3K, and 24.5-inch 3K from the macOS menu bar. The app and CLI use DDC/CI over the existing display connection.
 
+![Odyssey Dual Mode menu showing the three display modes and the 60 Hz and 120 Hz options for 6K](docs/images/odyssey-menu.png)
+
 ## Install
 
 Download the app ZIP from the [latest release](https://github.com/wysie/g80hs-dual-mode/releases/latest), unzip it, and open **Odyssey Dual Mode**. The release build targets Apple Silicon on macOS 15 or later. Hardware testing used an M4 Max Mac Studio running macOS 27.2.1.
