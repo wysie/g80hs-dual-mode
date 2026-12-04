@@ -6,9 +6,15 @@ Switch the Samsung Odyssey G80HS between native 6K, full-screen 3K, and 24.5-inc
 
 ## Install
 
-Download the app ZIP from the [latest release](https://github.com/wysie/g80hs-dual-mode/releases/latest), unzip it, and open **Odyssey Dual Mode**. The release build targets Apple Silicon on macOS 15 or later. Hardware testing used an M4 Max Mac Studio running macOS 27.2.1.
+Download the app ZIP from the [latest release](https://github.com/wysie/g80hs-dual-mode/releases/latest), unzip it, and drag **Odyssey Dual Mode** into **Applications**. The release build targets Apple Silicon on macOS 15 or later. Hardware testing used an M4 Max Mac Studio running macOS 27.2.1.
 
-The ZIP contains an ad hoc signed build. Gatekeeper may ask for approval on first launch. If you trust your download, use **System Settings → Privacy & Security → Open Anyway** after the first launch attempt. [Apple’s Gatekeeper instructions](https://support.apple.com/en-us/102445)
+The release is ad hoc signed and has no Apple notarization, so Gatekeeper may block the first launch. After trying to open the app, go to **System Settings → Privacy & Security → Open Anyway** if you trust the download. [Apple’s Gatekeeper instructions](https://support.apple.com/en-us/102445)
+
+If you downloaded the ZIP directly from this repository’s release page and prefer Terminal, this command removes the download quarantine flag from the app in **Applications**. Open the app again afterward.
+
+```sh
+xattr -d com.apple.quarantine "/Applications/Odyssey Dual Mode.app"
+```
 
 The menu shows the active profile and refresh rate. The picture can go blank while the monitor and Mac reconnect. If the monitor keeps reporting the old signal, the controller tries an alternate refresh rate at the same resolution and then restores the preferred rate if it can verify sync. Recovery took about 50 seconds per switch on the tested DisplayPort connection.
 
