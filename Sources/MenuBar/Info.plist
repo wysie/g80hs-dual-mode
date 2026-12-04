@@ -6,6 +6,8 @@
     <string>OdysseyDualMode</string>
     <key>CFBundleIdentifier</key>
     <string>local.odyssey.G80HSDualMode</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleName</key>
     <string>Odyssey Dual Mode</string>
     <key>CFBundlePackageType</key>
@@ -13,7 +15,7 @@
     <key>CFBundleShortVersionString</key>
     <string>0.1.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSUIElement</key>
     <true/>
 </dict>
