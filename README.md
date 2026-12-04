@@ -12,7 +12,14 @@ The ZIP contains an ad hoc signed build. Gatekeeper may ask for approval on firs
 
 The menu shows the active profile and refresh rate. The picture can go blank while the monitor and Mac reconnect. If the monitor keeps reporting the old signal, the controller tries an alternate refresh rate at the same resolution and then restores the preferred rate if it can verify sync. Recovery took about 50 seconds per switch on the tested DisplayPort connection.
 
-The defaults are **330 Hz** for both 3K layouts and **120 Hz** for 6K. The 24.5-inch layout centers the 3K picture in a smaller area of the panel. Set each rate independently under **Refresh Rates** in the menu. The menu uses the rates macOS offers at the last observed scaling for each layout. A layout initially shows its default rate until you visit it. Selecting a rate saves it for later switches. Use the profile’s switch command to apply it to the current display. If macOS does not offer the requested rate or the monitor loses sync, the app reports the working rate it kept or restored.
+## Refresh rates and scaling
+
+The defaults are **120 Hz** for 6K and **330 Hz** for both 3K layouts. The 24.5-inch layout centers the 3K picture in a smaller area of the panel. Set each rate independently under **Refresh Rates**. The menu uses the rates macOS offers at the last observed scaling for each layout.
+
+- **6K at 165 Hz depends on scaling.** On the tested Mac, **2560 × 1440 HiDPI** offered 60 Hz and 120 Hz. macOS also listed 165 Hz at **3840 × 2160 at 1×**, an example of a different scaling choice. Available rates depend on the Mac and display connection.
+- **Both 3K menus start with 330 Hz.** Each menu shows that default until the app observes the layout in use. It then lists the rates macOS exposed at that layout’s scaling.
+
+Selecting a rate saves it for later switches. Use the profile’s switch command to apply it to the current display. If macOS does not offer the requested rate or the monitor loses sync, the app reports the working rate it kept or restored.
 
 The switcher remembers the last macOS **Looks like** resolution for each layout on each G80HS. Set the resolution in **System Settings → Displays**. The switcher saves it when you switch profiles and restores it when you return. On the first visit to a layout, it uses the scaling macOS selects. If the preferred refresh rate is unavailable at the saved resolution, it can use a supported rate at that resolution and report the difference.
 
