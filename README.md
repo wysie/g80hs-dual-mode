@@ -1,0 +1,46 @@
+# Odyssey G80HS Dual Mode
+
+Switch the Samsung Odyssey G80HS between native 6K, full-screen 3K, and 24.5-inch 3K from the macOS menu bar. The app and CLI use DDC/CI over the existing display connection.
+
+## Install
+
+Download the app ZIP from the [latest release](https://github.com/wysie/g80hs-dual-mode/releases/latest), unzip it, and open **Odyssey Dual Mode**. The release build targets Apple Silicon on macOS 15 or later. Hardware testing used an M4 Max Mac Studio running macOS 27.2.1.
+
+The ZIP contains an ad hoc signed build. Gatekeeper may ask for approval on first launch. If you trust your download, use **System Settings → Privacy & Security → Open Anyway** after the first launch attempt. [Apple’s Gatekeeper instructions](https://support.apple.com/en-us/102445)
+
+The menu shows the active profile and refresh rate. The picture can go blank while the monitor and Mac reconnect. If the monitor keeps reporting the old signal, the controller tries an alternate refresh rate at the same resolution and then restores the preferred rate if it can verify sync. Recovery took about 50 seconds per switch on the tested DisplayPort connection.
+
+The defaults are **330 Hz** for both 3K layouts and **120 Hz** for 6K. The 24.5-inch layout centers the 3K picture in a smaller area of the panel. Set each rate independently under **Refresh Rates** in the menu. The menu uses the rates macOS offers at the last observed scaling for each layout. A layout initially shows its default rate until you visit it. Selecting a rate saves it for later switches. Use the profile’s switch command to apply it to the current display. If macOS does not offer the requested rate or the monitor loses sync, the app reports the working rate it kept or restored.
+
+The switcher remembers the last macOS **Looks like** resolution for each layout on each G80HS. Set the resolution in **System Settings → Displays**. The switcher saves it when you switch profiles and restores it when you return. On the first visit to a layout, it uses the scaling macOS selects. If the preferred refresh rate is unavailable at the saved resolution, it can use a supported rate at that resolution and report the difference.
+
+## Build from source
+
+Build with the macOS developer tools on an Apple Silicon Mac.
+
+```sh
+make
+open '.build/Odyssey Dual Mode.app'
+```
+
+## Command-line tool
+
+```sh
+.build/g80hs-probe
+.build/g80hs-probe --capabilities
+.build/g80hs-probe --set 3k
+.build/g80hs-probe --set 3k-24
+.build/g80hs-probe --set 6k
+.build/g80hs-probe --set 3k --refresh-rate 240
+```
+
+Run the CLI from the Mac’s desktop session with the monitor awake. The CLI shares the menu bar app’s saved resolutions and uses the same default refresh rates. `--refresh-rate` overrides the rate for one invocation. Its JSON records the requested and actual rates, logical and rendered dimensions, and any display settings warning. Invoking it without `--set` captures the current EDID profile, macOS timing, and read-only DDC/CI readings. Keep captures local or redact device identifiers and EDID fingerprints before sharing.
+
+## Hardware verification
+
+On an M4 Max Mac Studio with a CalDigit TS5 Plus, the shared app and CLI controller verified a **24.5-inch 3K signal at 330 Hz**. The monitor reported the smaller layout separately from full-screen 3K. A previous full-screen 3K round trip verified recovery at **3K at 60 Hz** and **6K at 120 Hz** without a power cycle. Diagnostic commands also reached full-screen 3K at 330 Hz on this setup.
+
+## Technical documentation
+
+- [Protocol and hardware findings](docs/protocol.md) covers the VCP registers, raw DDC/CI frames, EDID changes, recovery sequence, and how to reproduce the Samsung binary analysis.
+- [Windows port guide](docs/windows.md) covers physical monitor discovery, the public Win32 APIs, a C++ command example, and how to verify a switch after display re-enumeration.
