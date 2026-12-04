@@ -196,6 +196,13 @@ private final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDe
                 alert.informativeText = warning
                 alert.runModal()
             }
+        case .failure(let pending as DisplayReconnectPending):
+            currentDisplay = nil
+            item.button?.title = "G80HS"
+            status.title = "Waiting for \(pending.target.title) to reconnect…"
+            status.toolTip = pending.localizedDescription
+            if showError { followReconnect(pending) }
+            updateModeItems()
         case .failure(let error):
             currentDisplay = nil
             item.button?.title = "G80HS"
@@ -209,6 +216,17 @@ private final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDe
                 alert.runModal()
                 refresh()
             }
+        }
+    }
+
+    private func followReconnect(_ pending: DisplayReconnectPending) {
+        busy = true
+        refreshRates.isEnabled = false
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result<(DisplayStatus, String?), Error> {
+                try withMonitorAccess { (try DisplayStatus(monitor: waitForLateReconnect(pending)), nil) }
+            }
+            DispatchQueue.main.async { [weak self] in self?.finish(result, showError: false) }
         }
     }
 }

@@ -51,6 +51,8 @@ For a monitor-side check, Win32 `GetTimingReport` issues the same DDC/CI timing 
 
 If the 6K return stalls at a high refresh rate, reproduce the sequence that worked on the Mac. Enumerate modes for the original 3K source with `EnumDisplaySettingsExW`, select a listed 120 Hz mode with the same pixel dimensions, and validate it with `ChangeDisplaySettingsExW` using `CDS_TEST`. Apply the temporary mode without `CDS_UPDATEREGISTRY`, reacquire the correct monitor handle, and send `0xF0=0x0200`. If the request fails and the monitor remains in 3K, restore the previous Windows timing if it is still available. This is a recovery path to test on Windows hardware. [Microsoft `EnumDisplaySettingsExW`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enumdisplaysettingsexw) · [Microsoft `ChangeDisplaySettingsExW`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-changedisplaysettingsexw)
 
-## First Windows hardware test
+## Test a Windows implementation
+
+A physical joystick switch returned the picture in under five seconds on a Windows host with the G80HS connected through a CalDigit TS5 Plus. A port should measure its own command path and verify the active signal. [Windows comparison](protocol.md#windows-comparison)
 
 Record the Windows version, GPU and driver, connection type, EDID product ID, active signal, and raw `0xFC` and `0xF0` replies. Test 6K → full-screen 3K → 24.5-inch 3K → 6K on a single directly connected G80HS. Record whether 6K restoration requires the 120 Hz preparation step and the time it takes for the display to reappear. Keep device serials and EDID fingerprints out of public test reports.

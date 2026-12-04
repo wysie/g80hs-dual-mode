@@ -52,7 +52,9 @@ On Apple Silicon, `IOAVServiceWriteI2C` accepts `0x37` as the chip address and `
 1. Find a single target with the known G80HS EDID identity. Record the current product ID, active signal, and a way to recognize the same display after its product ID changes.
 2. Read `0xFC` and look for bit 1. Confirm that `0xF0` answers, then submit the requested SET once.
 3. Allow the link to reconnect. Re-enumerate the display and verify the expected EDID product ID, mode selector and active timing. Reacquire display and DDC handles after a disconnect. Switching between the two 3K layouts can leave the active timing unchanged.
-4. For returning to 6K on the tested Mac from high-refresh 3K, first select **3072×1728 at 120 Hz** in macOS, wait for that timing to settle, reacquire DDC access, then send `0xF0=0x0200`. The Mac controller waits up to 35 seconds for macOS to enumerate the new profile, or up to 105 seconds when returning from the 24.5-inch layout. On one TS5 Plus trial, macOS took more than 75 seconds to enumerate 6K after leaving that layout at 330 Hz.
+4. For returning to 6K on the tested Mac from high-refresh 3K, first select **3072×1728 at 120 Hz** in macOS, wait for that timing to settle, reacquire DDC access, then send `0xF0=0x0200`. The Mac controller waits up to 120 seconds for macOS to enumerate the new profile after a switch command. On one TS5 Plus trial, macOS took more than 75 seconds to enumerate 6K after leaving the 24.5-inch layout at 330 Hz.
+
+If the wait expires after sending the command, the menu bar app treats the switch as pending and spends up to 30 more seconds checking the monitor’s mode and signal. It leaves the input timing alone during this follow-up.
 
 Multiple attempts to return to 6K while macOS was at 330 Hz left the physical monitor advertising its 3K EDID. A display sleep/wake cycle also left the 3K EDID in place. The successful attempt lowered the 3K refresh rate to 120 Hz and sent the 6K command again. This establishes the sequence that worked on the tested setup. The exact cause of the earlier failures and the need for the same preparation on Windows remain open.
 
@@ -83,6 +85,18 @@ The comparison can show whether the physical control produces a different host-v
 In one physical 6K → 3K trial, the monitor briefly disappeared from the macOS framebuffer registry and reappeared with the 3K profile about 2.5 seconds later. The DisplayPort driver recorded link training. macOS picked a nominal 240 Hz timing initially, then applied its saved 3K timing at 60 Hz. In two readbacks after that change, the monitor still reported the original 6K timing (438.9 kHz horizontal and 119.9 Hz vertical) with `0xF0=0x000C`. The operator reported that the picture returned after about one minute. The physical control can therefore reproduce the same stale-timing state that was observed after software switching.
 
 macOS identified the test connection as DisplayPort tunneled over Thunderbolt through a CalDigit TS5 Plus dock. The direct USB-C-to-DisplayPort path remains untested. Comparing the same physical switch on the direct connection would help isolate the docked path from behavior shared by the Mac and monitor. [Apple external-display troubleshooting](https://support.apple.com/en-us/102501)
+
+### Windows comparison
+
+With the G80HS connected through the same CalDigit TS5 Plus, the operator used the monitor’s joystick on a Windows host and reported that the picture returned in **under five seconds**. The Mac Studio trial with the joystick took about one minute. The Windows timing was observed visually. Its active refresh rate and link diagnostics were unrecorded.
+
+On the Mac, the 3K profile appeared within about 2.5 seconds of disconnection while the display still reported the old 6K timing. The contrast between hosts points to the way the Mac’s display path renegotiates the signal through this hookup. The exact cause remains open.
+
+### Related macOS findings
+
+Apple lists an issue in macOS 27.2 where connecting an external display can restore its settings incorrectly. A G80HS owner also reported a Display Stream Compression error in Apple’s display driver at a particular HiDPI setting over HDMI, reproduced on a Mac Studio and an M3 Max MacBook Pro. These reports cover settings restoration and an HDMI crash. The cause of the docked DisplayPort delay remains unresolved. [Apple release notes](https://developer.apple.com/documentation/macos-release-notes/macos-27_2-release-notes) · [G80HS owner report](https://www.reddit.com/r/HiDPI_monitors/comments/1tq3kol/daily_driving_the_samsung_g80hs/)
+
+For a controlled follow-up, keep the Mac, dock and DisplayPort cable in place and use a fixed 120 Hz in both profiles, if macOS offers it. Use the joystick and record the time until the picture returns, every modeset in the Mac log, and the monitor’s post-switch timing. This can show whether avoiding a temporary refresh-rate change improves recovery on this connection.
 
 ## Reproducing the static analysis
 

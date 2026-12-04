@@ -28,6 +28,16 @@ struct ProbeError: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
+struct DisplayReconnectPending: LocalizedError {
+    let target: DualMode
+    let serial: UInt32
+    let previousSignal: TimingReport?
+
+    var errorDescription: String? {
+        "The \(target.title) switch was sent. The G80HS may still be reconnecting."
+    }
+}
+
 private func property(_ entry: io_registry_entry_t, _ name: String) -> Any? {
     IORegistryEntryCreateCFProperty(entry, name as CFString, nil, 0)?.takeRetainedValue()
 }
@@ -300,7 +310,7 @@ struct DDC {
     }
 }
 
-struct TimingReport {
+struct TimingReport: Sendable {
     let status: UInt8
     let horizontalHz: Int
     let verticalHz: Double
@@ -496,23 +506,24 @@ private func switchProfile(_ target: DualMode, monitor: Monitor, preferences: Re
         let signalBeforeCommand = (try? ddc.timingReport()) ?? originalSignal
         try ddc.setDualMode(target)
         switchLog.notice("Sent DDC/CI request for \(target.label, privacy: .public)")
-        // The docked return from compact 3K at 330 Hz has enumerated 6K after the standard wait.
-        let reconnectTimeout = previous == .compact && target == .native ? 105 : 35
-        guard waitFor(timeout: TimeInterval(reconnectTimeout), find: {
+        // Both 3K layouts can use the same scan timing. Verify the layout by its DDC selector.
+        let oldTiming = previous.productID == target.productID ? nil : signalBeforeCommand
+        // The docked display has reconnected after more than 75 seconds in testing.
+        guard waitFor(timeout: 120, find: {
             findDisplayID(vendor: monitor.vendor, product: target.productID, serial: monitor.serial)
         }) != nil else {
-            throw ProbeError("Sent the \(target.title) command. macOS did not enumerate that profile within \(reconnectTimeout) seconds.")
+            switchLog.notice("macOS is still waiting to enumerate \(target.label, privacy: .public)")
+            throw DisplayReconnectPending(target: target, serial: monitor.serial, previousSignal: oldTiming)
         }
         if signalBeforeCommand != nil || previous == .compact || target == .compact {
-            // Both 3K layouts can use the same scan timing. Verify the layout by its DDC selector.
-            let oldTiming = previous.productID == target.productID ? nil : signalBeforeCommand
             return try confirmInput(serial: monitor.serial, target: target, previous: oldTiming)
         }
         return try waitForMonitor(serial: monitor.serial, timeout: 5) {
             $0.mode == target && $0.displayID != nil
         }
     } catch {
-        if let savedTiming, let current = try? Monitor.find(serial: monitor.serial),
+        // A command already sent can still take effect. Leave its input timing alone while it reconnects.
+        if !(error is DisplayReconnectPending), let savedTiming, let current = try? Monitor.find(serial: monitor.serial),
            current.mode == previous, let id = current.displayID {
             do { try applyTiming(savedTiming, to: id) }
             catch let rollbackError {
@@ -521,6 +532,12 @@ private func switchProfile(_ target: DualMode, monitor: Monitor, preferences: Re
         }
         throw error
     }
+}
+
+func waitForLateReconnect(_ pending: DisplayReconnectPending) throws -> Monitor {
+    guard let monitor = waitForSignal(serial: pending.serial, target: pending.target, timeout: 30,
+                                      excluding: pending.previousSignal) else { throw pending }
+    return monitor
 }
 
 private func confirmInput(serial: UInt32, target: DualMode, previous: TimingReport?) throws -> Monitor {
@@ -598,11 +615,12 @@ private func waitForMonitor(serial: UInt32, timeout: TimeInterval,
     return monitor
 }
 
-private func waitFor<T>(timeout: TimeInterval, find: () -> T?) -> T? {
+func waitFor<T>(timeout: TimeInterval, find: () -> T?) -> T? {
     let deadline = ProcessInfo.processInfo.systemUptime + timeout
-    repeat {
+    while true {
         if let result = find() { return result }
-        Thread.sleep(forTimeInterval: 1)
-    } while ProcessInfo.processInfo.systemUptime < deadline
-    return nil
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0 else { return nil }
+        Thread.sleep(forTimeInterval: min(1, remaining))
+    }
 }

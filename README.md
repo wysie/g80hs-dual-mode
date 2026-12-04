@@ -18,6 +18,8 @@ xattr -d com.apple.quarantine "/Applications/Odyssey Dual Mode.app"
 
 The menu shows the active profile and refresh rate. The picture can go blank while the monitor and Mac reconnect. If the monitor keeps reporting the old signal, the controller tries an alternate refresh rate at the same resolution and then restores the preferred rate if it can verify sync. Recovery took about 50 seconds per switch on the tested DisplayPort connection.
 
+After sending a switch command, the app gives macOS up to two minutes to detect the new display profile. If macOS takes longer, the menu shows a reconnecting status and the app checks for the new signal for another 30 seconds.
+
 ## Refresh rates and scaling
 
 The defaults are **120 Hz** for 6K and **330 Hz** for both 3K layouts. The 24.5-inch layout centers the 3K picture in a smaller area of the panel. Set each rate independently under **Refresh Rates**. The menu uses the rates macOS offers at the last observed scaling for each layout.
