@@ -59,6 +59,19 @@ private func hexStatus(_ value: IOReturn) -> String {
     String(format: "0x%08X", UInt32(bitPattern: value))
 }
 
+struct MonitorSelection {
+    let serials: [UInt32]
+
+    func canSelect(_ serial: UInt32) -> Bool {
+        (serial != 0 || serials.count == 1) && serials.filter { $0 == serial }.count == 1
+    }
+
+    func selectedSerial(preferred: UInt32?) -> UInt32? {
+        if let preferred { return canSelect(preferred) ? preferred : nil }
+        return serials.count == 1 ? serials.first : nil
+    }
+}
+
 struct Monitor {
     let service: CFTypeRef
     let edid: [UInt8]
@@ -93,7 +106,7 @@ struct Monitor {
         return nil
     }
 
-    static func find(serial: UInt32? = nil) throws -> Monitor {
+    static func connected() throws -> [Monitor] {
         var matches: [Monitor] = []
         var externalCount = 0
         var usableEDIDCount = 0
@@ -111,17 +124,29 @@ struct Monitor {
             usableEDIDCount += 1
             let monitor = Monitor(service: service, edid: bytes)
             if monitor.vendor == 0x4C2D && (DualMode(product: monitor.product) != nil ||
-                monitor.name == "Odyssey G80HS") &&
-                (serial == nil || monitor.serial == serial) {
+                monitor.name == "Odyssey G80HS") {
                 matches.append(monitor)
             }
         }
-        if matches.count > 1 { throw ProbeError("Multiple G80HS displays matched. Connect just the target G80HS.") }
-        if let monitor = matches.first { return monitor }
+        if !matches.isEmpty { return matches }
         if externalCount > 0 && usableEDIDCount == 0 {
             throw ProbeError("Could not read the display’s EDID. Wake the G80HS and try again from the Mac’s desktop session.")
         }
         throw ProbeError("No Samsung Odyssey G80HS with an accessible Apple Silicon display service was found.")
+    }
+
+    static func find(serial: UInt32? = nil) throws -> Monitor {
+        let monitors = try connected()
+        let selection = MonitorSelection(serials: monitors.map(\.serial))
+        if let selected = selection.selectedSerial(preferred: serial),
+           let monitor = monitors.first(where: { $0.serial == selected }) { return monitor }
+        if let serial {
+            if selection.serials.contains(serial) {
+                throw ProbeError("The target G80HS needs a unique serial number when several G80HS displays are connected.")
+            }
+            throw ProbeError("The selected G80HS is unavailable.")
+        }
+        throw ProbeError("Multiple G80HS displays found. Choose a monitor before switching.")
     }
 
     func displayInformation() throws -> [String: Any] {
@@ -155,11 +180,14 @@ private func findDisplayID(vendor: UInt32, product: UInt32, serial: UInt32) -> C
     var ids = [CGDirectDisplayID](repeating: 0, count: 32)
     var count: UInt32 = 0
     guard CGGetOnlineDisplayList(UInt32(ids.count), &ids, &count) == .success else { return nil }
+    // Two G80HS units can expose different product IDs while in different layouts.
     let matches = ids.prefix(Int(count)).filter {
-        CGDisplayVendorNumber($0) == vendor && CGDisplayModelNumber($0) == product &&
-        CGDisplaySerialNumber($0) == serial
+        guard CGDisplayVendorNumber($0) == vendor, CGDisplaySerialNumber($0) == serial else { return false }
+        let model = CGDisplayModelNumber($0)
+        return model == product || DualMode(product: model) != nil
     }
-    return matches.count == 1 ? matches.first : nil
+    guard matches.count == 1, let id = matches.first, CGDisplayModelNumber(id) == product else { return nil }
+    return id
 }
 
 enum DualMode: UInt8, CaseIterable, Sendable {

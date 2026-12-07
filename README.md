@@ -18,6 +18,10 @@ xattr -d com.apple.quarantine "/Applications/Odyssey Dual Mode.app"
 
 The menu shows the active profile and refresh rate. The picture can go blank while the monitor and Mac reconnect. If the monitor keeps reporting the old signal, the controller tries an alternate refresh rate at the same resolution and then restores the preferred rate if it can verify sync. Recovery took about 50 seconds per switch on the tested DisplayPort connection.
 
+Choose **Launch at Login** in the menu to open Odyssey Dual Mode automatically when you sign in to macOS. If macOS asks for approval, choose **Open Login Items Settings…** in the menu and approve the app. Choose **Launch at Login** again to turn it off.
+
+With two G80HS monitors, choose one under **Monitor** before switching. The list follows the macOS display arrangement from left to right, marks the main display, and shows each display’s numeric EDID serial. The app remembers your selection and saves refresh-rate preferences separately for each display. Selecting a monitor only changes which one the commands target. If your selection is unavailable, use **Monitor** to choose a connected display. With multiple G80HS monitors connected, each selectable unit needs a unique, nonzero EDID serial.
+
 After sending a switch command, the app gives macOS up to two minutes to detect the new display profile. If macOS takes longer, the menu shows a reconnecting status and the app checks for the new signal for another 30 seconds.
 
 ## Refresh rates and scaling
@@ -45,11 +49,14 @@ open '.build/Odyssey Dual Mode.app'
 ```sh
 .build/g80hs-probe
 .build/g80hs-probe --capabilities
+.build/g80hs-probe --list
 .build/g80hs-probe --set 3k
 .build/g80hs-probe --set 3k-24
 .build/g80hs-probe --set 6k
 .build/g80hs-probe --set 3k --refresh-rate 240
 ```
+
+With multiple G80HS monitors, run `--list` and put `--monitor SERIAL` before the operation to target one by its listed numeric serial.
 
 Run the CLI from the Mac’s desktop session with the monitor awake. The CLI shares the menu bar app’s saved resolutions and uses the same default refresh rates. `--refresh-rate` overrides the rate for one invocation. Its JSON records the requested and actual rates, logical and rendered dimensions, and any display settings warning. Invoking it without `--set` captures the current EDID profile, macOS timing, and read-only DDC/CI readings. Keep captures local or redact device identifiers and EDID fingerprints before sharing.
 

@@ -1,12 +1,16 @@
 import Foundation
 
 private let modeArguments = DualMode.allCases.map(\.label).joined(separator: "|")
-private let usage = "Usage: g80hs-probe [--capabilities | --set {\(modeArguments)} [--refresh-rate Hz]]"
-private let arguments = Array(CommandLine.arguments.dropFirst())
-if arguments == ["--help"] {
+private let usage = "Usage: g80hs-probe [--list | [--monitor SERIAL] [--capabilities | --set {\(modeArguments)} [--refresh-rate Hz]]]"
+private let commandLine = Array(CommandLine.arguments.dropFirst())
+if commandLine == ["--help"] {
     print(usage)
     exit(0)
 }
+private let hasMonitor = commandLine.first == "--monitor"
+private let serial = hasMonitor ? commandLine.dropFirst().first.flatMap { UInt32($0) } : nil
+private let arguments = hasMonitor ? Array(commandLine.dropFirst(2)) : commandLine
+private let listMonitors = commandLine == ["--list"]
 private let target = arguments.first == "--set"
     ? arguments.dropFirst().first.flatMap { label in DualMode.allCases.first { $0.label == label } }
     : nil
@@ -16,7 +20,8 @@ private let selection: (DualMode, Int)? = target.flatMap { target in
        target.refreshRateChoices.contains(rate) { return (target, rate) }
     return nil
 }
-guard arguments.isEmpty || arguments == ["--capabilities"] || selection != nil else {
+guard (!hasMonitor || serial != nil),
+      listMonitors || arguments.isEmpty || arguments == ["--capabilities"] || selection != nil else {
     FileHandle.standardError.write(Data("\(usage)\n".utf8))
     exit(2)
 }
@@ -24,7 +29,15 @@ guard arguments.isEmpty || arguments == ["--capabilities"] || selection != nil e
 private func runProbe(selection: (DualMode, Int)?, includeCapabilities: Bool) -> Int32 {
     do {
         let output = try withMonitorAccess {
-            var monitor = try Monitor.find()
+            if listMonitors {
+                let monitors = try Monitor.connected()
+                let selection = MonitorSelection(serials: monitors.map(\.serial))
+                let entries = monitors.map { monitor -> [String: Any] in
+                    ["serial": monitor.serial, "selectable": selection.canSelect(monitor.serial)]
+                }
+                return try JSONSerialization.data(withJSONObject: entries, options: [.prettyPrinted, .sortedKeys])
+            }
+            var monitor = try Monitor.find(serial: serial)
             var displaySettingsWarning: String?
             if let (target, rate) = selection {
                 (monitor, displaySettingsWarning) = try switchMode(target, monitor: monitor, refreshRate: rate)

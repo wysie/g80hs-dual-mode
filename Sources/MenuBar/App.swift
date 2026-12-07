@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ServiceManagement
 
 private struct DisplayStatus: Sendable {
     let mode: DualMode
@@ -35,35 +36,89 @@ private struct RefreshRateChoice {
     let rate: Int
 }
 
+private struct MonitorChoice: Equatable, Sendable {
+    let serial: UInt32
+    let title: String
+    let selectable: Bool
+}
+
+private struct DisplayDiscovery: Sendable {
+    let choices: [MonitorChoice]
+    let selected: Result<DisplayStatus, Error>?
+
+    init(preferred: UInt32?) throws {
+        let monitors = try Monitor.connected()
+        let selection = MonitorSelection(serials: monitors.map(\.serial))
+        let locations = monitors.map { monitor in
+            (monitor: monitor, displayID: monitor.displayID)
+        }.sorted {
+            let left = $0.displayID.map(CGDisplayBounds)?.origin
+            let right = $1.displayID.map(CGDisplayBounds)?.origin
+            let leftX = left?.x ?? .infinity, rightX = right?.x ?? .infinity
+            let leftY = left?.y ?? .infinity, rightY = right?.y ?? .infinity
+            if leftX != rightX { return leftX < rightX }
+            if leftY != rightY { return leftY < rightY }
+            return $0.monitor.serial < $1.monitor.serial
+        }
+        choices = locations.enumerated().map { index, location in
+            let serial = location.monitor.serial
+            let main = location.displayID == CGMainDisplayID() ? " · Main" : ""
+            return MonitorChoice(serial: serial, title: "G80HS \(index + 1)\(main) · \(serial)",
+                                 selectable: selection.canSelect(serial))
+        }
+        selected = selection.selectedSerial(preferred: preferred).flatMap { serial in
+            monitors.first { $0.serial == serial }.map { monitor in Result { try DisplayStatus(monitor: monitor) } }
+        }
+    }
+}
+
 @MainActor
 private final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private let status = NSMenuItem(title: "Checking Odyssey G80HS…", action: nil, keyEquivalent: "")
+    private let loginService = SMAppService.mainApp
     private lazy var modeItems: [(mode: DualMode, item: NSMenuItem)] = DualMode.allCases.map { mode in
         let entry = command("", #selector(switchDisplayMode(_:)))
         entry.representedObject = mode
         return (mode, entry)
     }
     private lazy var refreshRates = makeRefreshRateMenu()
+    private lazy var monitorPicker: NSMenuItem = {
+        let entry = NSMenuItem(title: "Monitor", action: nil, keyEquivalent: "")
+        entry.submenu = NSMenu()
+        entry.submenu?.autoenablesItems = false
+        return entry
+    }()
+    private lazy var launchAtLogin = command("Launch at Login", #selector(toggleLaunchAtLogin))
+    private lazy var loginItemsSettings = command("Open Login Items Settings…", #selector(openLoginItemsSettings))
     private lazy var quit = command("Quit Odyssey Dual Mode", #selector(quitApp), key: "q")
     private var busy = false
     private var currentDisplay: DisplayStatus?
+    private var connectedDisplays: [MonitorChoice] = []
+    private var preferredSerial: UInt32? {
+        UserDefaults.standard.object(forKey: "SelectedMonitorSerial") as? UInt32
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item.button?.title = "G80HS"
         item.button?.toolTip = "Odyssey G80HS Dual Mode"
         menu.autoenablesItems = false
         menu.delegate = self
-        for entry in [status, .separator()] + modeItems.map(\.item) + [refreshRates, .separator(), quit] {
+        let preferences = [refreshRates, .separator(), launchAtLogin, loginItemsSettings, quit]
+        for entry in [status, monitorPicker, .separator()] + modeItems.map(\.item) + preferences {
             menu.addItem(entry)
         }
+        updateLoginItems()
         updateModeItems()
         item.menu = menu
         refresh()
     }
 
-    func menuWillOpen(_ menu: NSMenu) { refresh() }
+    func menuWillOpen(_ menu: NSMenu) {
+        updateLoginItems()
+        refresh()
+    }
 
     private func command(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
         let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
@@ -71,7 +126,38 @@ private final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDe
         return entry
     }
 
-    private func preferenceKey(_ mode: DualMode) -> String { "RefreshRate-\(mode.label)" }
+    private func updateLoginItems() {
+        let status = loginService.status
+        let needsApproval = status == .requiresApproval
+        launchAtLogin.title = needsApproval ? "Launch at Login (Approval Needed)" : "Launch at Login"
+        launchAtLogin.state = needsApproval ? .mixed : (status == .enabled ? .on : .off)
+        loginItemsSettings.isHidden = !needsApproval
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        let status = loginService.status
+        let shouldDisable = status == .enabled || status == .requiresApproval
+        defer { updateLoginItems() }
+
+        do {
+            if shouldDisable {
+                try loginService.unregister()
+            } else {
+                try loginService.register()
+            }
+        } catch {
+            // macOS may report denied consent even though registration now awaits approval.
+            if !shouldDisable && loginService.status == .requiresApproval { return }
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t update Launch at Login"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+    }
+
+    @objc private func openLoginItemsSettings() { SMAppService.openSystemSettingsLoginItems() }
+
+    private func preferenceKey(_ mode: DualMode, serial: UInt32) -> String { "RefreshRate-\(serial)-\(mode.label)" }
 
     private func availableRatesKey(_ mode: DualMode, serial: UInt32) -> String {
         "AvailableRates-\(serial)-\(mode.label)"
@@ -85,7 +171,9 @@ private final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDe
     }
 
     private func preferredRate(for mode: DualMode) -> Int {
-        let stored = UserDefaults.standard.integer(forKey: preferenceKey(mode))
+        let defaults = UserDefaults.standard
+        let monitorRate = currentDisplay.map { defaults.integer(forKey: preferenceKey(mode, serial: $0.serial)) } ?? 0
+        let stored = monitorRate == 0 ? defaults.integer(forKey: "RefreshRate-\(mode.label)") : monitorRate
         let available = availableRates(for: mode)
         if available.contains(stored) { return stored }
         if available.contains(mode.defaultRefreshRate) { return mode.defaultRefreshRate }
@@ -105,13 +193,15 @@ private final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDe
     }
 
     @objc private func setPreferredRate(_ sender: NSMenuItem) {
-        guard let choice = sender.representedObject as? RefreshRateChoice,
+        guard let display = currentDisplay, let choice = sender.representedObject as? RefreshRateChoice,
               availableRates(for: choice.mode).contains(choice.rate) else { return }
-        UserDefaults.standard.set(choice.rate, forKey: preferenceKey(choice.mode))
+        UserDefaults.standard.set(choice.rate, forKey: preferenceKey(choice.mode, serial: display.serial))
         updateModeItems()
     }
 
     private func updateModeItems() {
+        updateMonitorPicker()
+        refreshRates.isEnabled = !busy && currentDisplay != nil
         for (mode, entry) in modeItems {
             let rate = preferredRate(for: mode)
             entry.title = "Switch to \(mode.title) at \(rate) Hz"
@@ -141,9 +231,64 @@ private final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDe
         }
     }
 
+    private func updateMonitorPicker() {
+        let needsSelection = preferredSerial != nil && currentDisplay == nil
+        monitorPicker.isHidden = connectedDisplays.count < 2 && !(needsSelection && !connectedDisplays.isEmpty)
+        monitorPicker.isEnabled = !busy
+        guard let submenu = monitorPicker.submenu else { return }
+        if submenu.items.compactMap({ $0.representedObject as? MonitorChoice }) != connectedDisplays {
+            submenu.removeAllItems()
+            for choice in connectedDisplays {
+                let title = choice.selectable ? choice.title : "\(choice.title) · Serial unavailable or shared"
+                let entry = command(title, #selector(selectMonitor(_:)))
+                entry.representedObject = choice
+                submenu.addItem(entry)
+            }
+        }
+        let selected = currentDisplay?.serial ?? preferredSerial
+        for (entry, choice) in zip(submenu.items, connectedDisplays) {
+            entry.state = choice.selectable && choice.serial == selected ? .on : .off
+            entry.isEnabled = !busy && choice.selectable
+        }
+    }
+
+    @objc private func selectMonitor(_ sender: NSMenuItem) {
+        guard !busy, let choice = sender.representedObject as? MonitorChoice,
+              choice.selectable, connectedDisplays.contains(choice) else { return }
+        UserDefaults.standard.set(choice.serial, forKey: "SelectedMonitorSerial")
+        currentDisplay = nil
+        status.title = "Checking selected G80HS…"
+        refresh()
+    }
+
     private func refresh() {
         guard !busy else { return }
-        readOrSwitch(nil)
+        busy = true
+        updateModeItems()
+        let preferred = preferredSerial
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try withMonitorAccess { try DisplayDiscovery(preferred: preferred) } }
+            DispatchQueue.main.async { [weak self] in self?.finishDiscovery(result) }
+        }
+    }
+
+    private func finishDiscovery(_ result: Result<DisplayDiscovery, Error>) {
+        switch result {
+        case .success(let discovery):
+            connectedDisplays = discovery.choices
+            if let selected = discovery.selected {
+                finish(selected.map { ($0, nil) }, showError: false)
+            } else {
+                let message = discovery.choices.contains(where: \.selectable)
+                    ? (preferredSerial == nil ? "Choose a G80HS to switch" : "Selected G80HS unavailable")
+                    : "Connect one G80HS to continue"
+                finish(.failure(ProbeError(message)), showError: false)
+                status.title = message
+            }
+        case .failure(let error):
+            connectedDisplays = []
+            finish(.failure(error), showError: false)
+        }
     }
 
     @objc private func switchDisplayMode(_ sender: NSMenuItem) {
@@ -152,35 +297,28 @@ private final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDe
     }
     @objc private func quitApp() { NSApp.terminate(nil) }
 
-    private func readOrSwitch(_ target: DualMode?) {
-        guard !busy else { return }
+    private func readOrSwitch(_ target: DualMode) {
+        guard !busy, let serial = currentDisplay?.serial else { return }
         busy = true
-        for (_, entry) in modeItems { entry.isEnabled = false }
-        let selection = target.map { ($0, preferredRate(for: $0)) }
-        if let (target, rate) = selection {
-            status.title = "Switching to \(target.title) at \(rate) Hz…"
-            quit.isEnabled = false
-            refreshRates.isEnabled = false
-        }
+        let rate = preferredRate(for: target)
+        status.title = "Switching to \(target.title) at \(rate) Hz…"
+        quit.isEnabled = false
+        updateModeItems()
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result<(DisplayStatus, String?), Error> {
-                if let (target, rate) = selection {
-                    return try withMonitorAccess {
-                        let (monitor, warning) = try switchMode(target, monitor: Monitor.find(), refreshRate: rate)
-                        return (try DisplayStatus(monitor: monitor), warning)
-                    }
+                try withMonitorAccess {
+                    let (monitor, warning) = try switchMode(target, monitor: Monitor.find(serial: serial), refreshRate: rate)
+                    return (try DisplayStatus(monitor: monitor), warning)
                 }
-                return try withMonitorAccess { (try DisplayStatus(monitor: Monitor.find()), nil) }
             }
-            DispatchQueue.main.async { [weak self] in self?.finish(result, showError: target != nil) }
+            DispatchQueue.main.async { [weak self] in self?.finish(result, showError: true) }
         }
     }
 
     private func finish(_ result: Result<(DisplayStatus, String?), Error>, showError: Bool) {
         busy = false
         quit.isEnabled = true
-        refreshRates.isEnabled = true
         switch result {
         case .success(let (display, warning)):
             currentDisplay = display
@@ -221,7 +359,6 @@ private final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDe
 
     private func followReconnect(_ pending: DisplayReconnectPending) {
         busy = true
-        refreshRates.isEnabled = false
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result<(DisplayStatus, String?), Error> {
                 try withMonitorAccess { (try DisplayStatus(monitor: waitForLateReconnect(pending)), nil) }
